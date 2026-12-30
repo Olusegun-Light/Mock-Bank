@@ -5,8 +5,9 @@ import com.olusegunlight.mockbank.config.MockBankProperties;
 import com.olusegunlight.mockbank.nip.dto.NameEnquiryRequest;
 import com.olusegunlight.mockbank.nip.dto.NameEnquiryResponse;
 import com.olusegunlight.mockbank.nip.dto.TransferRequest;
+import com.olusegunlight.mockbank.support.MutableClock;
 import java.math.BigDecimal;
-import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import org.junit.jupiter.api.Test;
@@ -15,10 +16,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class NipServiceTest {
 
-    private final Clock clock = Clock.fixed(Instant.parse("2026-12-30T09:15:00Z"), ZoneId.of("Africa/Lagos"));
+    private final MutableClock clock =
+            new MutableClock(Instant.parse("2026-12-30T09:15:00Z"), ZoneId.of("Africa/Lagos"));
     private final SessionIdGenerator sessionIds = new SessionIdGenerator(clock);
     private final NipService nip = new NipService(new AccountDirectory(), sessionIds,
-            new MockBankProperties(new BigDecimal("10000.00")));
+            new MockBankProperties(new BigDecimal("10000.00"), Duration.ofMinutes(10)), clock);
 
     @Test
     void aKnownAccountReturnsItsNameAndASessionId() {
@@ -66,6 +68,17 @@ class NipServiceTest {
     @Test
     void aTransferWithoutANameEnquiryIsInvalid() {
         assertThat(nip.transfer(transfer("1", "1".repeat(30), "10.00")).responseCode()).isEqualTo("12");
+    }
+
+    @Test
+    void aNameEnquiryCanBeUsedUntilItExpires() {
+        String ref = enquire();
+
+        clock.advance(Duration.ofMinutes(9).plusSeconds(59));
+        assertThat(nip.transfer(transfer("1", ref, "10.00")).responseCode()).isEqualTo("00");
+
+        clock.advance(Duration.ofSeconds(1));
+        assertThat(nip.transfer(transfer("2", ref, "10.00")).responseCode()).isEqualTo("12");
     }
 
     private String enquire() {

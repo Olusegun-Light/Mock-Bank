@@ -12,6 +12,8 @@ import com.olusegunlight.mockbank.nip.dto.TransferResponse;
 import java.math.BigDecimal;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.time.Clock;
+import java.time.Duration;
 
 import org.springframework.stereotype.Service;
 
@@ -20,13 +22,18 @@ public class NipService {
 
     private final AccountDirectory accounts;
     private final SessionIdGenerator sessionIds;
-    private final Map<String, BeneficiaryAccount> nameEnquiries = new ConcurrentHashMap<>();
+    private final Clock clock;
+    private final Duration nameEnquiryValidity;
+    private final Map<String, NameEnquiry> nameEnquiries = new ConcurrentHashMap<>();
     private final Map<String, NipResponseCode> transfers = new ConcurrentHashMap<>();
     private long settlementBalanceMinor;
 
-    public NipService(AccountDirectory accounts, SessionIdGenerator sessionIds, MockBankProperties properties) {
+    public NipService(AccountDirectory accounts, SessionIdGenerator sessionIds,
+                      MockBankProperties properties, Clock clock) {
         this.accounts = accounts;
         this.sessionIds = sessionIds;
+        this.clock = clock;
+        this.nameEnquiryValidity = properties.nameEnquiryValidity();
         this.settlementBalanceMinor = toMinor(properties.settlementOpeningBalance());
     }
 
@@ -34,7 +41,7 @@ public class NipService {
         return accounts.find(request.destinationBankCode(), request.accountNumber())
                 .map(account -> {
                     String sessionId = sessionIds.next();
-                    nameEnquiries.put(sessionId, account);
+                    nameEnquiries.put(sessionId, new NameEnquiry(account, clock.instant().plus(nameEnquiryValidity)));
                     return new NameEnquiryResponse(sessionId, account.bankCode(), account.accountNumber(),
                             account.accountName(), NipResponseCode.APPROVED.code());
                 })
@@ -56,7 +63,8 @@ public class NipService {
     }
 
     private NipResponseCode decide(TransferRequest request) {
-        if (!nameEnquiries.containsKey(request.nameEnquiryRef())) {
+        NameEnquiry enquiry = nameEnquiries.get(request.nameEnquiryRef());
+        if (enquiry == null || !clock.instant().isBefore(enquiry.expiresAt())) {
             return NipResponseCode.INVALID_TRANSACTION;
         }
         long amountMinor = toMinor(request.amount());
