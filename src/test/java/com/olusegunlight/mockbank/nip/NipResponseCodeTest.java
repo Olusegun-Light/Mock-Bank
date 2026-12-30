@@ -30,4 +30,23 @@ class NipResponseCodeTest {
         assertThat(NipResponseCode.outcomeOf("42")).isEqualTo(Outcome.UNKNOWN);
         assertThat(NipResponseCode.outcomeOf(null)).isEqualTo(Outcome.UNKNOWN);
     }
+
+    @Test
+    void noRecordOfATransferMeansItNeverArrived() {
+        assertThat(NipResponseCode.fromCode("25")).contains(NipResponseCode.NOT_FOUND);
+        assertThat(NipResponseCode.NOT_FOUND.outcome()).isEqualTo(Outcome.FAILED);
+    }
+
+    @Test
+    void aDuplicateSaysNothingAboutWhetherTheFirstTransferWorked() {
+        assertThat(NipResponseCode.fromCode("26")).contains(NipResponseCode.DUPLICATE);
+        assertThat(NipResponseCode.DUPLICATE.outcome()).isEqualTo(Outcome.UNKNOWN);
+    }
+
+    @Test
+    void onlyUnclearAnswersNeedAStatusQuery() {
+        assertThat(NipResponseCode.APPROVED.requiresStatusQuery()).isFalse();
+        assertThat(NipResponseCode.TIMEOUT.requiresStatusQuery()).isTrue();
+        assertThat(NipResponseCode.DUPLICATE.requiresStatusQuery()).isTrue();
+    }
 }

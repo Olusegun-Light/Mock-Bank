@@ -15,7 +15,10 @@ public enum NipResponseCode {
     INSUFFICIENT_FUNDS("51", "No sufficient funds", Outcome.FAILED),
     BANK_NOT_AVAILABLE("91", "Beneficiary bank not available", Outcome.FAILED),
     SYSTEM_MALFUNCTION("96", "System malfunction", Outcome.UNKNOWN),
-    TIMEOUT("97", "Timeout waiting for response from destination", Outcome.UNKNOWN);
+    TIMEOUT("97", "Timeout waiting for response from destination", Outcome.UNKNOWN),
+    NOT_FOUND("25", "Unable to locate record", Outcome.FAILED),
+    DUPLICATE("26", "Duplicate record", Outcome.UNKNOWN);
+
 
     public enum Outcome {
         SUCCESS,
@@ -51,6 +54,10 @@ public enum NipResponseCode {
 
     public boolean isFinal() {
         return outcome != Outcome.UNKNOWN;
+    }
+
+    public boolean requiresStatusQuery() {
+        return  !isFinal();
     }
 
     public static Optional<NipResponseCode> fromCode(String code) {
