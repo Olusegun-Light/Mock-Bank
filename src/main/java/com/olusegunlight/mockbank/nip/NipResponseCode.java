@@ -12,12 +12,12 @@ public enum NipResponseCode {
     STATUS_UNKNOWN("01", "Status unknown, please wait for settlement report", Outcome.UNKNOWN),
     INVALID_ACCOUNT("07", "Invalid account", Outcome.FAILED),
     IN_PROGRESS("09", "Request processing in progress", Outcome.UNKNOWN),
+    NOT_FOUND("25", "Unable to locate record", Outcome.FAILED),
+    DUPLICATE("26", "Duplicate record", Outcome.UNKNOWN),
     INSUFFICIENT_FUNDS("51", "No sufficient funds", Outcome.FAILED),
     BANK_NOT_AVAILABLE("91", "Beneficiary bank not available", Outcome.FAILED),
     SYSTEM_MALFUNCTION("96", "System malfunction", Outcome.UNKNOWN),
-    TIMEOUT("97", "Timeout waiting for response from destination", Outcome.UNKNOWN),
-    NOT_FOUND("25", "Unable to locate record", Outcome.FAILED),
-    DUPLICATE("26", "Duplicate record", Outcome.UNKNOWN);
+    TIMEOUT("97", "Timeout waiting for response from destination", Outcome.UNKNOWN);
 
 
     public enum Outcome {
