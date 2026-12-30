@@ -1,0 +1,78 @@
+package com.olusegunlight.mockbank.nip.service;
+
+import com.olusegunlight.mockbank.account.AccountDirectory;
+import com.olusegunlight.mockbank.config.MockBankProperties;
+import com.olusegunlight.mockbank.nip.dto.NameEnquiryRequest;
+import com.olusegunlight.mockbank.nip.dto.NameEnquiryResponse;
+import com.olusegunlight.mockbank.nip.dto.TransferRequest;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import org.junit.jupiter.api.Test;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class NipServiceTest {
+
+    private final Clock clock = Clock.fixed(Instant.parse("2026-12-30T09:15:00Z"), ZoneId.of("Africa/Lagos"));
+    private final SessionIdGenerator sessionIds = new SessionIdGenerator(clock);
+    private final NipService nip = new NipService(new AccountDirectory(), sessionIds,
+            new MockBankProperties(new BigDecimal("10000.00")));
+
+    @Test
+    void aKnownAccountReturnsItsNameAndASessionId() {
+        NameEnquiryResponse response = nip.nameEnquiry(new NameEnquiryRequest("999001", "0123456789"));
+
+        assertThat(response.responseCode()).isEqualTo("00");
+        assertThat(response.accountName()).isEqualTo("TUNDE BAKARE");
+        assertThat(response.sessionId()).matches("999999261230101500\\d{12}");
+    }
+
+    @Test
+    void anUnknownAccountIsAnInvalidAccount() {
+        NameEnquiryResponse response = nip.nameEnquiry(new NameEnquiryRequest("999001", "9999999999"));
+
+        assertThat(response.responseCode()).isEqualTo("07");
+        assertThat(response.sessionId()).isNull();
+    }
+
+    @Test
+    void anApprovedTransferDebitsTheSettlementAccount() {
+        String ref = enquire();
+
+        assertThat(nip.transfer(transfer("1", ref, "2500.00")).responseCode()).isEqualTo("00");
+        assertThat(nip.settlementBalanceMinor()).isEqualTo(750_000);
+    }
+
+    @Test
+    void theSameSessionTwiceIsADuplicateAndMovesMoneyOnce() {
+        String ref = enquire();
+
+        nip.transfer(transfer("1", ref, "2500.00"));
+
+        assertThat(nip.transfer(transfer("1", ref, "2500.00")).responseCode()).isEqualTo("26");
+        assertThat(nip.settlementBalanceMinor()).isEqualTo(750_000);
+    }
+
+    @Test
+    void moreThanTheSettlementBalanceIsInsufficientFunds() {
+        String ref = enquire();
+
+        assertThat(nip.transfer(transfer("1", ref, "10000.01")).responseCode()).isEqualTo("51");
+        assertThat(nip.settlementBalanceMinor()).isEqualTo(1_000_000);
+    }
+
+    @Test
+    void aTransferWithoutANameEnquiryIsInvalid() {
+        assertThat(nip.transfer(transfer("1", "1".repeat(30), "10.00")).responseCode()).isEqualTo("12");
+    }
+
+    private String enquire() {
+        return nip.nameEnquiry(new NameEnquiryRequest("999001", "0123456789")).sessionId();
+    }
+
+    private static TransferRequest transfer(String session, String nameEnquiryRef, String amount) {
+        return new TransferRequest(session.repeat(30), nameEnquiryRef, new BigDecimal(amount), "Test");
+    }
+}

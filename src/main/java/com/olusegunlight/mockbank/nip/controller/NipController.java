@@ -1,0 +1,42 @@
+package com.olusegunlight.mockbank.nip.controller;
+
+import com.olusegunlight.mockbank.nip.dto.NameEnquiryRequest;
+import com.olusegunlight.mockbank.nip.dto.NameEnquiryResponse;
+import com.olusegunlight.mockbank.nip.dto.SettlementBalanceResponse;
+import com.olusegunlight.mockbank.nip.dto.TransferRequest;
+import com.olusegunlight.mockbank.nip.dto.TransferResponse;
+import com.olusegunlight.mockbank.nip.service.NipService;
+import jakarta.validation.Valid;
+import java.math.BigDecimal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/nip")
+public class NipController {
+
+    private final NipService nip;
+
+    public NipController (NipService nip) {
+        this.nip = nip;
+    }
+
+    @PostMapping("/name-enquiry")
+    NameEnquiryResponse nameEnquiry(@Valid @RequestBody NameEnquiryRequest request) {
+        return nip.nameEnquiry(request);
+    }
+
+    @PostMapping("/transfers")
+    TransferResponse transfers(@Valid @RequestBody TransferRequest request) {
+        return nip.transfer(request);
+    }
+
+    @GetMapping("settlement-balance")
+    SettlementBalanceResponse settlementBalance() {
+        long minor = nip.settlementBalanceMinor();
+        return new SettlementBalanceResponse(minor, BigDecimal.valueOf(minor, 2));
+    }
+}

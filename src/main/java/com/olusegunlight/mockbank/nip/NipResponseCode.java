@@ -12,6 +12,7 @@ public enum NipResponseCode {
     STATUS_UNKNOWN("01", "Status unknown, please wait for settlement report", Outcome.UNKNOWN),
     INVALID_ACCOUNT("07", "Invalid account", Outcome.FAILED),
     IN_PROGRESS("09", "Request processing in progress", Outcome.UNKNOWN),
+    INVALID_TRANSACTION("12", "Invalid transaction", Outcome.FAILED),
     NOT_FOUND("25", "Unable to locate record", Outcome.FAILED),
     DUPLICATE("26", "Duplicate record", Outcome.UNKNOWN),
     INSUFFICIENT_FUNDS("51", "No sufficient funds", Outcome.FAILED),
