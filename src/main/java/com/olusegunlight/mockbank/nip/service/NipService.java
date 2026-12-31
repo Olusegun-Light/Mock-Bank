@@ -72,7 +72,7 @@ public class NipService {
                 return response(request.sessionId(), record.reported());
             } catch (ConcurrentAppendException e) {
                 if (attempt == MAX_ATTEMPTS) {
-                    throw e;
+                    return response(request.sessionId(), NipResponseCode.SYSTEM_MALFUNCTION);
                 }
             }
         }

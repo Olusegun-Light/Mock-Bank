@@ -4,10 +4,14 @@ import com.olusegunlight.mockbank.account.AccountDirectory;
 import com.olusegunlight.mockbank.chaos.ChaosProperties;
 import com.olusegunlight.mockbank.chaos.FaultInjector;
 import com.olusegunlight.mockbank.config.MockBankProperties;
+import com.olusegunlight.mockbank.nip.NipResponseCode;
 import com.olusegunlight.mockbank.nip.dto.NameEnquiryRequest;
 import com.olusegunlight.mockbank.nip.dto.NameEnquiryResponse;
 import com.olusegunlight.mockbank.nip.dto.TransferRequest;
+import com.olusegunlight.mockbank.settlement.event.SettlementEvent;
 import com.olusegunlight.mockbank.settlement.event.SettlementFunded;
+import com.olusegunlight.mockbank.settlement.event.TransferRecorded;
+import com.olusegunlight.mockbank.settlement.repository.ConcurrentAppendException;
 import com.olusegunlight.mockbank.support.InMemoryEventStore;
 import com.olusegunlight.mockbank.support.MutableClock;
 import com.olusegunlight.mockbank.support.ScriptedRandom;
@@ -26,7 +30,7 @@ class NipServiceTest {
     private final MutableClock clock =
             new MutableClock(Instant.parse("2026-12-30T09:15:00Z"), ZoneId.of("Africa/Lagos"));
     private final SessionIdGenerator sessionIds = new SessionIdGenerator(clock);
-    private final NipService nip = serviceWith(new FaultInjector(ChaosProperties.disabled(), new Random()));
+    private final NipService nip = serviceWith(disabledFaults());
 
     @Test
     void aKnownAccountReturnsItsNameAndASessionId() {
@@ -128,12 +132,60 @@ class NipServiceTest {
         assertThat(nip.settlementBalanceMinorAt(afterFirst.minusSeconds(1))).isEqualTo(1_000_000);
     }
 
+    @Test
+    void aTransferThatLosesARaceIsDecidedAgainOnTheNewBalance() {
+        InMemoryEventStore events = new InMemoryEventStore(funded()) {
+            private boolean raced;
+
+            @Override
+            public synchronized void append(long expectedVersion, SettlementEvent event) {
+                if (!raced) {
+                    raced = true;
+                    super.append(expectedVersion, new TransferRecorded("4".repeat(30), 800_000,
+                            NipResponseCode.APPROVED, NipResponseCode.APPROVED, clock.instant()));
+                }
+                super.append(expectedVersion, event);
+            }
+        };
+        NipService racing = serviceWith(disabledFaults(), events);
+        String ref = racing.nameEnquiry(new NameEnquiryRequest("999001", "0123456789")).sessionId();
+
+        assertThat(racing.transfer(transfer("1", ref, "2500.00")).responseCode()).isEqualTo("51");
+        assertThat(racing.settlementBalanceMinor()).isEqualTo(200_000);
+    }
+
+    @Test
+    void aTransferThatKeepsLosingRacesIsASystemMalfunctionAndIsNotRecorded() {
+        InMemoryEventStore events = new InMemoryEventStore(funded()) {
+            @Override
+            public synchronized void append(long expectedVersion, SettlementEvent event) {
+                throw new ConcurrentAppendException(expectedVersion, null);
+            }
+        };
+        NipService losing = serviceWith(disabledFaults(), events);
+        String ref = losing.nameEnquiry(new NameEnquiryRequest("999001", "0123456789")).sessionId();
+
+        assertThat(losing.transfer(transfer("1", ref, "2500.00")).responseCode()).isEqualTo("96");
+        assertThat(events.loadAll()).hasSize(1);
+    }
+
     private NipService serviceWith(FaultInjector faults) {
-        InMemoryEventStore events = new InMemoryEventStore(
-                new SettlementFunded(1_000_000, clock.instant().minus(Duration.ofDays(1))));
+        return serviceWith(faults, new InMemoryEventStore(funded()));
+    }
+
+    private NipService serviceWith(FaultInjector faults, InMemoryEventStore events) {
         return new NipService(new AccountDirectory(), sessionIds,
                 new MockBankProperties(new BigDecimal("10000.00"), Duration.ofMinutes(10)), clock, faults, events);
     }
+
+    private SettlementFunded funded() {
+        return new SettlementFunded(1_000_000, clock.instant().minus(Duration.ofDays(1)));
+    }
+
+    private static FaultInjector disabledFaults() {
+        return new FaultInjector(ChaosProperties.disabled(), new Random());
+    }
+
 
     private static FaultInjector faultsRolling(Double... rolls) {
         ChaosProperties chaos = new ChaosProperties(true, null, 0.10, 0.10, 0.10, 0.50, Duration.ZERO);
