@@ -23,8 +23,8 @@ public class SnapshotVerifier {
     public SnapshotCheck verify() {
         List<SettlementEvent> all = events.loadAll();
         SettlementSnapshot snapshot = snapshots.latest().orElse(SettlementSnapshot.EMPTY);
-        SettlementAccount fromSnapshot = SettlementAccount.replay(snapshot, all.subList((int) snapshot.version(),
-                all.size()));
+        SettlementAccount fromSnapshot = SettlementAccount.replay(snapshot,
+                all.subList((int) snapshot.version(), all.size()));
         SettlementAccount fromScratch = SettlementAccount.replay(all);
         return new SnapshotCheck(snapshot.version(), fromSnapshot.balanceMinor(), fromScratch.balanceMinor(),
                 fromSnapshot.snapshot().equals(fromScratch.snapshot()));
