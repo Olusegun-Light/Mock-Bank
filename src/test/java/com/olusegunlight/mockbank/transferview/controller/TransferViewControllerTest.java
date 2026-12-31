@@ -34,4 +34,14 @@ class TransferViewControllerTest {
         assertThat(mvc.get().uri("/api/v1/transfers?limit=500").exchange())
                 .hasStatus(HttpStatus.BAD_REQUEST);
     }
+
+    @Test
+    void theProjectionStatusAndRebuildAreAvailableToOperations() {
+        assertThat(mvc.get().uri("/api/v1/admin/projections/transfer-view").exchange())
+                .hasStatusOk()
+                .bodyJson().extractingPath("$.name").isEqualTo("transfer-view");
+        assertThat(mvc.post().uri("/api/v1/admin/projections/transfer-view/rebuild").exchange())
+                .hasStatusOk()
+                .bodyJson().extractingPath("$.lag").isEqualTo(0);
+    }
 }

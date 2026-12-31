@@ -5,16 +5,19 @@ import com.olusegunlight.mockbank.nip.NipResponseCode;
 import com.olusegunlight.mockbank.settlement.domain.SettlementAccount;
 import com.olusegunlight.mockbank.settlement.event.TransferRecorded;
 import com.olusegunlight.mockbank.settlement.repository.EventStore;
+import com.olusegunlight.mockbank.transferview.dto.ProjectionStatus;
 import com.olusegunlight.mockbank.transferview.dto.TransferView;
 import com.olusegunlight.mockbank.transferview.repository.TransferViewRepository;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -81,6 +84,33 @@ class TransferViewProjectionTest {
         assertThat(secondRun).isZero();
         assertThat(viewRows).isEqualTo(recordedTransfers);
         assertThat(checkpoint).isEqualTo(SettlementAccount.replay(events.loadAll()).version());
+    }
+
+    @Test
+    void theStatusShowsHowFarBehindTheViewIs() {
+        projection.catchUp();
+        record(NipResponseCode.APPROVED, NipResponseCode.APPROVED);
+        record(NipResponseCode.APPROVED, NipResponseCode.APPROVED);
+
+        ProjectionStatus status = projection.status();
+
+        assertThat(status.lag()).isBetween(0L, 2L);
+        assertThat(status.latestVersion() - status.checkpoint()).isEqualTo(status.lag());
+        projection.catchUp();
+        assertThat(projection.status().lag()).isZero();
+    }
+
+    @Test
+    void aRebuildRecreatesTheSameViewFromTheEvents() {
+        record(NipResponseCode.TIMEOUT, NipResponseCode.APPROVED);
+        projection.catchUp();
+        List<TransferView> before = transfers.search(null, false, 200);
+        jdbc.sql("DELETE FROM transfer_view").update();
+
+        ProjectionStatus status = projection.rebuild();
+
+        assertThat(status.lag()).isZero();
+        assertThat(transfers.search(null, false, 200)).isEqualTo(before);
     }
 
     private TransferRecorded record(NipResponseCode reported, NipResponseCode actual) {
