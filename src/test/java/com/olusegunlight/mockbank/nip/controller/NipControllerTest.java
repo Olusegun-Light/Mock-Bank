@@ -53,6 +53,13 @@ class NipControllerTest {
         assertThat(result).hasStatus(HttpStatus.BAD_REQUEST);
     }
 
+    @Test
+    void theSettlementBalanceCanBeAskedForAnEarlierMoment() {
+        MvcTestResult result = mvc.get().uri("/api/v1/nip/settlement-balance?at=2000-01-01T00:00:00Z").exchange();
+
+        assertThat(result).hasStatusOk().bodyJson().extractingPath("$.balanceMinor").isEqualTo(0);
+    }
+
     private MvcTestResult post(String uri, String json) {
         return mvc.post().uri(uri).contentType(MediaType.APPLICATION_JSON).content(json).exchange();
     }

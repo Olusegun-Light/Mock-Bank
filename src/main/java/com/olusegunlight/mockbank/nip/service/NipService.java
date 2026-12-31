@@ -8,34 +8,42 @@ import com.olusegunlight.mockbank.nip.dto.NameEnquiryRequest;
 import com.olusegunlight.mockbank.nip.dto.NameEnquiryResponse;
 import com.olusegunlight.mockbank.nip.dto.TransferRequest;
 import com.olusegunlight.mockbank.nip.dto.TransferResponse;
+import com.olusegunlight.mockbank.settlement.domain.SettlementAccount;
+import com.olusegunlight.mockbank.settlement.event.TransferRecorded;
+import com.olusegunlight.mockbank.settlement.repository.ConcurrentAppendException;
+import com.olusegunlight.mockbank.settlement.repository.EventStore;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class NipService {
 
+    private static final int MAX_ATTEMPTS = 10;
+
     private final AccountDirectory accounts;
     private final SessionIdGenerator sessionIds;
     private final Clock clock;
     private final Duration nameEnquiryValidity;
     private final FaultInjector faults;
+    private final EventStore events;
     private final Map<String, NameEnquiry> nameEnquiries = new ConcurrentHashMap<>();
     private final Map<String, TransferRecord> transfers = new ConcurrentHashMap<>();
-    private long settlementBalanceMinor;
 
     public NipService(AccountDirectory accounts, SessionIdGenerator sessionIds,
-                      MockBankProperties properties, Clock clock, FaultInjector faults) {
+                      MockBankProperties properties, Clock clock, FaultInjector faults,
+                      EventStore events) {
         this.accounts = accounts;
         this.sessionIds = sessionIds;
         this.clock = clock;
         this.faults = faults;
+        this.events = events;
         this.nameEnquiryValidity = properties.nameEnquiryValidity();
-        this.settlementBalanceMinor = toMinor(properties.settlementOpeningBalance());
     }
 
     public NameEnquiryResponse nameEnquiry(NameEnquiryRequest request) {
@@ -52,47 +60,58 @@ public class NipService {
 
     public TransferResponse transfer(TransferRequest request) {
         faults.delay();
-        return process(request);
-    }
-
-    private synchronized TransferResponse process(TransferRequest request) {
-        if (transfers.containsKey(request.sessionId())) {
-            return response(request.sessionId(), NipResponseCode.DUPLICATE);
+        for (int attempt = 1; ; attempt++) {
+            SettlementAccount account = SettlementAccount.replay(events.loadAll());
+            if (account.transfer(request.sessionId()).isPresent()) {
+                return response(request.sessionId(), NipResponseCode.DUPLICATE);
+            }
+            TransferRecord record = decide(request, account);
+            try {
+                events.append(account.version(), new TransferRecorded(request.sessionId(), toMinor(request.amount()),
+                        record.reported(), record.actual(), clock.instant()));
+                return response(request.sessionId(), record.reported());
+            } catch (ConcurrentAppendException e) {
+                if (attempt == MAX_ATTEMPTS) {
+                    throw e;
+                }
+            }
         }
-        TransferRecord record = decide(request);
-        transfers.put(request.sessionId(), record);
-        return response(request.sessionId(), record.reported());
     }
 
-    public synchronized long settlementBalanceMinor() {
-        return settlementBalanceMinor;
+    public long settlementBalanceMinor() {
+        return SettlementAccount.replay(events.loadAll()).balanceMinor();
     }
 
-    private TransferRecord decide(TransferRequest request) {
+    public long settlementBalanceMinorAt(Instant at) {
+        return SettlementAccount.replay(events.loadAll().stream()
+                .filter(event -> !event.occurredAt().isAfter(at))
+                .toList()).balanceMinor();
+    }
+
+    private TransferRecord decide(TransferRequest request, SettlementAccount account) {
         NameEnquiry enquiry = nameEnquiries.get(request.nameEnquiryRef());
         if (enquiry == null || !clock.instant().isBefore(enquiry.expiresAt())) {
             return TransferRecord.of(NipResponseCode.INVALID_TRANSACTION);
         }
         long amountMinor = toMinor(request.amount());
-        if (amountMinor > settlementBalanceMinor) {
+        if (amountMinor > account.balanceMinor()) {
             return TransferRecord.of(NipResponseCode.INSUFFICIENT_FUNDS);
         }
         return switch (faults.next()) {
-            case NONE -> settle(amountMinor, NipResponseCode.APPROVED);
+            case NONE -> settled(NipResponseCode.APPROVED);
             case BANK_UNAVAILABLE -> TransferRecord.of(NipResponseCode.BANK_NOT_AVAILABLE);
-            case PENDING -> unclear(amountMinor, NipResponseCode.IN_PROGRESS);
-            case TIMEOUT -> unclear(amountMinor, NipResponseCode.TIMEOUT);
+            case PENDING -> unclear(NipResponseCode.IN_PROGRESS);
+            case TIMEOUT -> unclear(NipResponseCode.TIMEOUT);
         };
     }
 
-    private TransferRecord settle(long amountMinor, NipResponseCode reported) {
-        settlementBalanceMinor -= amountMinor;
+    private static TransferRecord settled(NipResponseCode reported) {
         return new TransferRecord(reported, NipResponseCode.APPROVED);
     }
 
-    private TransferRecord unclear(long amountMinor, NipResponseCode reported) {
+    private TransferRecord unclear(NipResponseCode reported) {
         if (faults.lateSuccess()) {
-            return settle(amountMinor, reported);
+            return settled(reported);
         }
         return new TransferRecord(reported, NipResponseCode.BANK_NOT_AVAILABLE);
     }

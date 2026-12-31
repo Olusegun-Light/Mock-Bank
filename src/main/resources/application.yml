@@ -1,6 +1,10 @@
 spring:
   application:
     name: mock-bank
+  datasource:
+    url: jdbc:postgresql://localhost:5437/mockbank
+    username: mockbank
+    password: mockbank
   mvc:
     problemdetails:
       enabled: true

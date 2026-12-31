@@ -1,0 +1,20 @@
+services:
+  mockbank-postgres:
+    image: postgres:18-alpine
+    container_name: mockbank-postgres
+    environment:
+      POSTGRES_DB: mockbank
+      POSTGRES_USER: mockbank
+      POSTGRES_PASSWORD: mockbank
+    ports:
+      - "127.0.0.1:5437:5432"
+    volumes:
+      - mockbank-pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mockbank -d mockbank"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  mockbank-pgdata:

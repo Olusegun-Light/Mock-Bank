@@ -7,6 +7,8 @@ import com.olusegunlight.mockbank.config.MockBankProperties;
 import com.olusegunlight.mockbank.nip.dto.NameEnquiryRequest;
 import com.olusegunlight.mockbank.nip.dto.NameEnquiryResponse;
 import com.olusegunlight.mockbank.nip.dto.TransferRequest;
+import com.olusegunlight.mockbank.settlement.event.SettlementFunded;
+import com.olusegunlight.mockbank.support.InMemoryEventStore;
 import com.olusegunlight.mockbank.support.MutableClock;
 import com.olusegunlight.mockbank.support.ScriptedRandom;
 import org.junit.jupiter.api.Test;
@@ -112,9 +114,25 @@ class NipServiceTest {
         assertThat(chaotic.settlementBalanceMinor()).isEqualTo(1_000_000);
     }
 
+    @Test
+    void theBalanceCanBeReadAsItWasAtAnEarlierMoment() {
+        String ref = enquire();
+        nip.transfer(transfer("1", ref, "2500.00"));
+        Instant afterFirst = clock.instant();
+
+        clock.advance(Duration.ofMinutes(5));
+        nip.transfer(transfer("2", ref, "1000.00"));
+
+        assertThat(nip.settlementBalanceMinor()).isEqualTo(650_000);
+        assertThat(nip.settlementBalanceMinorAt(afterFirst)).isEqualTo(750_000);
+        assertThat(nip.settlementBalanceMinorAt(afterFirst.minusSeconds(1))).isEqualTo(1_000_000);
+    }
+
     private NipService serviceWith(FaultInjector faults) {
+        InMemoryEventStore events = new InMemoryEventStore(
+                new SettlementFunded(1_000_000, clock.instant().minus(Duration.ofDays(1))));
         return new NipService(new AccountDirectory(), sessionIds,
-                new MockBankProperties(new BigDecimal("10000.00"), Duration.ofMinutes(10)), clock, faults);
+                new MockBankProperties(new BigDecimal("10000.00"), Duration.ofMinutes(10)), clock, faults, events);
     }
 
     private static FaultInjector faultsRolling(Double... rolls) {
