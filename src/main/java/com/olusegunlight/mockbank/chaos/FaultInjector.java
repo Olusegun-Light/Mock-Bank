@@ -1,20 +1,30 @@
 package com.olusegunlight.mockbank.chaos;
 
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.random.RandomGenerator;
 import org.springframework.stereotype.Component;
 
 @Component
 public class FaultInjector {
 
-    private final ChaosProperties chaos;
+    private final AtomicReference<ChaosProperties> settings;
     private final RandomGenerator random;
 
     public FaultInjector(ChaosProperties chaos, RandomGenerator chaosRandom) {
-        this.chaos = chaos;
+        this.settings = new AtomicReference<>(chaos);
         this.random = chaosRandom;
     }
 
+    public ChaosProperties current() {
+        return settings.get();
+    }
+
+    public void update(ChaosProperties chaos) {
+        settings.set(chaos);
+    }
+
     public Fault next() {
+        ChaosProperties chaos = settings.get();
         if (!chaos.enabled()) {
             return Fault.NONE;
         }
@@ -34,10 +44,11 @@ public class FaultInjector {
     }
 
     public boolean lateSuccess() {
-        return random.nextDouble() < chaos.lateSuccessRate();
+        return random.nextDouble() < settings.get().lateSuccessRate();
     }
 
     public void delay() {
+        ChaosProperties chaos = settings.get();
         if (!chaos.enabled() || chaos.maxLatency().isZero()) {
             return;
         }
