@@ -26,7 +26,7 @@ public class ChaosController {
     }
 
     @PutMapping
-    ChaosProperties current(@Valid @RequestBody ChaosSettingsRequest request) {
+    ChaosProperties update(@Valid @RequestBody ChaosSettingsRequest request) {
         faults.update(request.toProperties(faults.current().seed()));
         return faults.current();
     }

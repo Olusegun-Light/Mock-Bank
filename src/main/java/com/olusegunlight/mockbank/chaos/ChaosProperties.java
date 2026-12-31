@@ -1,6 +1,7 @@
 package com.olusegunlight.mockbank.chaos;
 
 import java.time.Duration;
+
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties(prefix = "mockbank.chaos")
