@@ -1,16 +1,21 @@
 package com.olusegunlight.mockbank.nip.service;
 
 import com.olusegunlight.mockbank.account.AccountDirectory;
+import com.olusegunlight.mockbank.chaos.ChaosProperties;
+import com.olusegunlight.mockbank.chaos.FaultInjector;
 import com.olusegunlight.mockbank.config.MockBankProperties;
 import com.olusegunlight.mockbank.nip.dto.NameEnquiryRequest;
 import com.olusegunlight.mockbank.nip.dto.NameEnquiryResponse;
 import com.olusegunlight.mockbank.nip.dto.TransferRequest;
 import com.olusegunlight.mockbank.support.MutableClock;
+import com.olusegunlight.mockbank.support.ScriptedRandom;
+import org.junit.jupiter.api.Test;
+
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
-import org.junit.jupiter.api.Test;
+import java.util.Random;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -19,8 +24,7 @@ class NipServiceTest {
     private final MutableClock clock =
             new MutableClock(Instant.parse("2026-12-30T09:15:00Z"), ZoneId.of("Africa/Lagos"));
     private final SessionIdGenerator sessionIds = new SessionIdGenerator(clock);
-    private final NipService nip = new NipService(new AccountDirectory(), sessionIds,
-            new MockBankProperties(new BigDecimal("10000.00"), Duration.ofMinutes(10)), clock);
+    private final NipService nip = serviceWith(new FaultInjector(ChaosProperties.disabled(), new Random()));
 
     @Test
     void aKnownAccountReturnsItsNameAndASessionId() {
@@ -79,6 +83,43 @@ class NipServiceTest {
 
         clock.advance(Duration.ofSeconds(1));
         assertThat(nip.transfer(transfer("2", ref, "10.00")).responseCode()).isEqualTo("12");
+    }
+
+    @Test
+    void aPendingTransferThatLaterSucceedsSaysNineButMovesTheMoney() {
+        NipService chaotic = serviceWith(faultsRolling(0.15, 0.20));
+        String ref = chaotic.nameEnquiry(new NameEnquiryRequest("999001", "0123456789")).sessionId();
+
+        assertThat(chaotic.transfer(transfer("1", ref, "2500.00")).responseCode()).isEqualTo("09");
+        assertThat(chaotic.settlementBalanceMinor()).isEqualTo(750_000);
+    }
+
+    @Test
+    void aTimeoutThatNeverArrivedSaysNinetySevenAndMovesNothing() {
+        NipService chaotic = serviceWith(faultsRolling(0.25, 0.80));
+        String ref = chaotic.nameEnquiry(new NameEnquiryRequest("999001", "0123456789")).sessionId();
+
+        assertThat(chaotic.transfer(transfer("1", ref, "2500.00")).responseCode()).isEqualTo("97");
+        assertThat(chaotic.settlementBalanceMinor()).isEqualTo(1_000_000);
+    }
+
+    @Test
+    void anUnavailableBankMovesNothing() {
+        NipService chaotic = serviceWith(faultsRolling(0.05));
+        String ref = chaotic.nameEnquiry(new NameEnquiryRequest("999001", "0123456789")).sessionId();
+
+        assertThat(chaotic.transfer(transfer("1", ref, "2500.00")).responseCode()).isEqualTo("91");
+        assertThat(chaotic.settlementBalanceMinor()).isEqualTo(1_000_000);
+    }
+
+    private NipService serviceWith(FaultInjector faults) {
+        return new NipService(new AccountDirectory(), sessionIds,
+                new MockBankProperties(new BigDecimal("10000.00"), Duration.ofMinutes(10)), clock, faults);
+    }
+
+    private static FaultInjector faultsRolling(Double... rolls) {
+        ChaosProperties chaos = new ChaosProperties(true, null, 0.10, 0.10, 0.10, 0.50, Duration.ZERO);
+        return new FaultInjector(chaos, new ScriptedRandom(rolls));
     }
 
     private String enquire() {

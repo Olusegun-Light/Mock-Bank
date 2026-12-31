@@ -1,0 +1,8 @@
+mockbank:
+  chaos:
+    enabled: true
+    bank-unavailable-rate: 0.10
+    pending-rate: 0.10
+    timeout-rate: 0.10
+    late-success-rate: 0.50
+    max-latency: 300ms

@@ -17,3 +17,5 @@ management:
 mockbank:
   settlement-opening-balance: 10000000.00
   name-enquiry-validity: 10m
+  chaos:
+    enabled: false
