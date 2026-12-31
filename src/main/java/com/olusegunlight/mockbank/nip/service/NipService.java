@@ -33,7 +33,6 @@ public class NipService {
     private final FaultInjector faults;
     private final EventStore events;
     private final Map<String, NameEnquiry> nameEnquiries = new ConcurrentHashMap<>();
-    private final Map<String, TransferRecord> transfers = new ConcurrentHashMap<>();
 
     public NipService(AccountDirectory accounts, SessionIdGenerator sessionIds,
                       MockBankProperties properties, Clock clock, FaultInjector faults,
