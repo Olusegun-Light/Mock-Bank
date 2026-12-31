@@ -12,6 +12,7 @@ import com.olusegunlight.mockbank.settlement.event.TransferRecorded;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -93,6 +94,39 @@ class EventStorePersistenceTest {
         assertThat(nip.settlementBalanceMinor()).isEqualTo(before - 8 * 10_000);
         assertThat(jdbc.sql("SELECT COUNT(*) = MAX(version) FROM settlement_events").query(Boolean.class).single())
                 .isTrue();
+    }
+
+    @Test
+    void aRecordedTransferCanBeFoundBySessionId() {
+        long version = SettlementAccount.replay(events.loadAll()).version();
+        TransferRecorded recorded = transferOf(4_200);
+        events.append(version, recorded);
+
+        assertThat(events.findTransfer(recorded.sessionId())).get()
+                .extracting(TransferRecorded::amountMinor).isEqualTo(4_200L);
+        assertThat(events.findTransfer(nextSessionId())).isEmpty();
+    }
+
+    @Test
+    void theSameSessionSentConcurrentlyMovesMoneyOnlyOnce() throws Exception {
+        String ref = nip.nameEnquiry(new NameEnquiryRequest("999001", "0123456789")).sessionId();
+        String sessionId = nextSessionId();
+        long before = nip.settlementBalanceMinor();
+
+        List<String> codes;
+        try (ExecutorService pool = Executors.newFixedThreadPool(4)) {
+            List<Future<TransferResponse>> futures = IntStream.range(0, 4)
+                    .mapToObj(i -> pool.submit(() -> nip.transfer(
+                            new TransferRequest(sessionId, ref, new BigDecimal("100.00"), "Retry storm"))))
+                    .toList();
+            codes = new ArrayList<>();
+            for (Future<TransferResponse> future : futures) {
+                codes.add(future.get().responseCode());
+            }
+        }
+
+        assertThat(codes).containsOnlyOnce("00").containsOnly("00", "26");
+        assertThat(nip.settlementBalanceMinor()).isEqualTo(before - 10_000);
     }
 
     private static TransferRecorded transferOf(long amountMinor) {

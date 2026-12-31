@@ -13,7 +13,13 @@ import com.olusegunlight.mockbank.settlement.event.TransferRecorded;
 import com.olusegunlight.mockbank.settlement.repository.ConcurrentAppendException;
 import com.olusegunlight.mockbank.settlement.repository.EventStore;
 import org.springframework.stereotype.Service;
+import com.olusegunlight.mockbank.settlement.domain.SettlementSnapshot;
+import com.olusegunlight.mockbank.settlement.repository.SnapshotStore;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 
+import java.util.List;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
@@ -26,22 +32,28 @@ public class NipService {
 
     private static final int MAX_ATTEMPTS = 10;
 
+    private static final Logger log = LoggerFactory.getLogger(NipService.class);
+
     private final AccountDirectory accounts;
     private final SessionIdGenerator sessionIds;
     private final Clock clock;
     private final Duration nameEnquiryValidity;
     private final FaultInjector faults;
     private final EventStore events;
+    private final SnapshotStore snapshots;
+    private final int snapshotEvery;
     private final Map<String, NameEnquiry> nameEnquiries = new ConcurrentHashMap<>();
 
     public NipService(AccountDirectory accounts, SessionIdGenerator sessionIds,
                       MockBankProperties properties, Clock clock, FaultInjector faults,
-                      EventStore events) {
+                      EventStore events, SnapshotStore snapshots) {
         this.accounts = accounts;
         this.sessionIds = sessionIds;
         this.clock = clock;
         this.faults = faults;
         this.events = events;
+        this.snapshots = snapshots;
+        this.snapshotEvery = properties.snapshotEvery();
         this.nameEnquiryValidity = properties.nameEnquiryValidity();
     }
 
@@ -60,14 +72,16 @@ public class NipService {
     public TransferResponse transfer(TransferRequest request) {
         faults.delay();
         for (int attempt = 1; ; attempt++) {
-            SettlementAccount account = SettlementAccount.replay(events.loadAll());
-            if (account.transfer(request.sessionId()).isPresent()) {
+            if (events.findTransfer(request.sessionId()).isPresent()) {
                 return response(request.sessionId(), NipResponseCode.DUPLICATE);
             }
+            SettlementAccount account = loadAccount();
             TransferRecord record = decide(request, account);
+            TransferRecorded recorded = new TransferRecorded(request.sessionId(), toMinor(request.amount()),
+                    record.reported(), record.actual(), clock.instant());
             try {
-                events.append(account.version(), new TransferRecorded(request.sessionId(), toMinor(request.amount()),
-                        record.reported(), record.actual(), clock.instant()));
+                events.append(account.version(), recorded);
+                snapshotIfDue(SettlementAccount.replay(account.snapshot(), List.of(recorded)));
                 return response(request.sessionId(), record.reported());
             } catch (ConcurrentAppendException e) {
                 if (attempt == MAX_ATTEMPTS) {
@@ -78,13 +92,29 @@ public class NipService {
     }
 
     public long settlementBalanceMinor() {
-        return SettlementAccount.replay(events.loadAll()).balanceMinor();
+        return loadAccount().balanceMinor();
     }
 
     public long settlementBalanceMinorAt(Instant at) {
         return SettlementAccount.replay(events.loadAll().stream()
                 .filter(event -> !event.occurredAt().isAfter(at))
                 .toList()).balanceMinor();
+    }
+
+    private SettlementAccount loadAccount() {
+        SettlementSnapshot from = snapshots.latest().orElse(SettlementSnapshot.EMPTY);
+        return SettlementAccount.replay(from, events.loadAfter(from.version()));
+    }
+
+    private void snapshotIfDue(SettlementAccount account) {
+        if (account.version() % snapshotEvery != 0) {
+            return;
+        }
+        try {
+            snapshots.save(account.snapshot());
+        } catch (DataAccessException e) {
+            log.warn("Could not save a settlement snapshot at version {}", account.version(), e);
+        }
     }
 
     private TransferRecord decide(TransferRequest request, SettlementAccount account) {

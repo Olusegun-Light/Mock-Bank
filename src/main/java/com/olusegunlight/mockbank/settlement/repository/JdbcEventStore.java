@@ -4,13 +4,15 @@ import com.olusegunlight.mockbank.nip.NipResponseCode;
 import com.olusegunlight.mockbank.settlement.event.SettlementEvent;
 import com.olusegunlight.mockbank.settlement.event.SettlementFunded;
 import com.olusegunlight.mockbank.settlement.event.TransferRecorded;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.List;
-import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.stereotype.Repository;
+import java.util.Optional;
 
 @Repository
 public class JdbcEventStore implements EventStore {
@@ -22,10 +24,19 @@ public class JdbcEventStore implements EventStore {
     }
 
     @Override
-    public List<SettlementEvent> loadAll() {
-        return jdbc.sql("SELECT * FROM settlement_events ORDER BY version")
+    public List<SettlementEvent> loadAfter(long version) {
+        return jdbc.sql("SELECT * FROM settlement_events WHERE version > :version ORDER BY version")
+                .param("version", version)
                 .query((rs, rowNum) -> toEvent(rs))
                 .list();
+    }
+
+    @Override
+    public Optional<TransferRecorded> findTransfer(String sessionId) {
+        return jdbc.sql("SELECT * FROM settlement_events WHERE session_id = :sessionId")
+                .param("sessionId", sessionId)
+                .query((rs, rowNum) -> (TransferRecorded) toEvent(rs))
+                .optional();
     }
 
     @Override

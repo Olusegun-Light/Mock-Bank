@@ -1,6 +1,7 @@
 package com.olusegunlight.mockbank.settlement.domain;
 
 import com.olusegunlight.mockbank.nip.NipResponseCode;
+import com.olusegunlight.mockbank.settlement.event.SettlementEvent;
 import com.olusegunlight.mockbank.settlement.event.SettlementFunded;
 import com.olusegunlight.mockbank.settlement.event.TransferRecorded;
 import java.time.Instant;
@@ -35,14 +36,18 @@ class SettlementAccountTest {
     }
 
     @Test
-    void everyRecordedTransferCanBeFoundBySessionId() {
-        SettlementAccount account = SettlementAccount.replay(List.of(
+    void replayingFromASnapshotGivesTheSameStateAsReplayingEverything() {
+        List<SettlementEvent> history = List.of(
                 new SettlementFunded(1_000_000, NOW),
-                recorded("3", 300_000, NipResponseCode.TIMEOUT, NipResponseCode.BANK_NOT_AVAILABLE)));
+                recorded("1", 250_000, NipResponseCode.APPROVED, NipResponseCode.APPROVED),
+                recorded("2", 100_000, NipResponseCode.TIMEOUT, NipResponseCode.APPROVED),
+                recorded("3", 300_000, NipResponseCode.TIMEOUT, NipResponseCode.BANK_NOT_AVAILABLE));
+        SettlementSnapshot afterTwo = SettlementAccount.replay(history.subList(0, 2)).snapshot();
 
-        assertThat(account.transfer("3".repeat(30))).get()
-                .extracting(TransferRecorded::actual).isEqualTo(NipResponseCode.BANK_NOT_AVAILABLE);
-        assertThat(account.transfer("9".repeat(30))).isEmpty();
+        SettlementAccount fromSnapshot = SettlementAccount.replay(afterTwo, history.subList(2, 4));
+
+        assertThat(fromSnapshot.snapshot()).isEqualTo(SettlementAccount.replay(history).snapshot());
+        assertThat(afterTwo).isEqualTo(new SettlementSnapshot(2, 750_000));
     }
 
     private static TransferRecorded recorded(String session, long amountMinor, NipResponseCode reported,

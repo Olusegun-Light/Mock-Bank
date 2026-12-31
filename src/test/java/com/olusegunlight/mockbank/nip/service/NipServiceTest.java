@@ -16,7 +16,12 @@ import com.olusegunlight.mockbank.support.InMemoryEventStore;
 import com.olusegunlight.mockbank.support.MutableClock;
 import com.olusegunlight.mockbank.support.ScriptedRandom;
 import org.junit.jupiter.api.Test;
+import com.olusegunlight.mockbank.settlement.domain.SettlementSnapshot;
+import com.olusegunlight.mockbank.support.InMemorySnapshotStore;
+import org.springframework.dao.DataAccessResourceFailureException;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -169,13 +174,57 @@ class NipServiceTest {
         assertThat(events.loadAll()).hasSize(1);
     }
 
+    @Test
+    void aSnapshotIsSavedEveryFewEventsAndLaterReadsStartFromIt() {
+        List<Long> loadedAfter = new ArrayList<>();
+        InMemoryEventStore events = new InMemoryEventStore(funded()) {
+            @Override
+            public synchronized List<SettlementEvent> loadAfter(long version) {
+                loadedAfter.add(version);
+                return super.loadAfter(version);
+            }
+        };
+        InMemorySnapshotStore snapshots = new InMemorySnapshotStore();
+        NipService service = serviceWith(disabledFaults(), events, snapshots);
+        String ref = service.nameEnquiry(new NameEnquiryRequest("999001", "0123456789")).sessionId();
+
+        for (int i = 1; i <= 7; i++) {
+            service.transfer(transfer(String.valueOf(i), ref, "100.00"));
+        }
+
+        assertThat(snapshots.latest()).contains(new SettlementSnapshot(6, 950_000));
+        assertThat(service.settlementBalanceMinor()).isEqualTo(930_000);
+        assertThat(loadedAfter.getLast()).isEqualTo(6);
+    }
+
+    @Test
+    void aSnapshotThatCannotBeSavedNeverFailsATransfer() {
+        InMemorySnapshotStore broken = new InMemorySnapshotStore() {
+            @Override
+            public void save(SettlementSnapshot snapshot) {
+                throw new DataAccessResourceFailureException("snapshot table unavailable");
+            }
+        };
+        NipService service = serviceWith(disabledFaults(), new InMemoryEventStore(funded()), broken);
+        String ref = service.nameEnquiry(new NameEnquiryRequest("999001", "0123456789")).sessionId();
+
+        assertThat(service.transfer(transfer("1", ref, "100.00")).responseCode()).isEqualTo("00");
+        assertThat(service.transfer(transfer("2", ref, "100.00")).responseCode()).isEqualTo("00");
+        assertThat(service.settlementBalanceMinor()).isEqualTo(980_000);
+    }
+
     private NipService serviceWith(FaultInjector faults) {
         return serviceWith(faults, new InMemoryEventStore(funded()));
     }
 
     private NipService serviceWith(FaultInjector faults, InMemoryEventStore events) {
+        return serviceWith(faults, events, new InMemorySnapshotStore());
+    }
+
+    private NipService serviceWith(FaultInjector faults, InMemoryEventStore events, InMemorySnapshotStore snapshots) {
         return new NipService(new AccountDirectory(), sessionIds,
-                new MockBankProperties(new BigDecimal("10000.00"), Duration.ofMinutes(10)), clock, faults, events);
+                new MockBankProperties(new BigDecimal("10000.00"), Duration.ofMinutes(10), 3), clock, faults, events,
+                snapshots);
     }
 
     private SettlementFunded funded() {
