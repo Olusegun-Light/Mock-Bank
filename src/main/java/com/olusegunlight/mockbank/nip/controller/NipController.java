@@ -8,6 +8,7 @@ import com.olusegunlight.mockbank.nip.dto.TransferRequest;
 import com.olusegunlight.mockbank.nip.dto.TransferResponse;
 import com.olusegunlight.mockbank.nip.service.NipService;
 import jakarta.validation.Valid;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -19,7 +20,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 
 @RestController
-@RequestMapping("/api/v1/nip")
+@RequestMapping(value = "/api/v1/nip", produces = MediaType.APPLICATION_JSON_VALUE)
 public class NipController {
 
     private final NipService nip;

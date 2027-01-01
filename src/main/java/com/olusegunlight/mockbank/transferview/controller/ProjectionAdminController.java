@@ -2,13 +2,14 @@ package com.olusegunlight.mockbank.transferview.controller;
 
 import com.olusegunlight.mockbank.transferview.dto.ProjectionStatus;
 import com.olusegunlight.mockbank.transferview.service.TransferViewProjection;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/v1/admin/projections/transfer-view")
+@RequestMapping(value = "/api/v1/admin/projections/transfer-view", produces = MediaType.APPLICATION_JSON_VALUE)
 public class ProjectionAdminController {
 
     private final TransferViewProjection projection;
