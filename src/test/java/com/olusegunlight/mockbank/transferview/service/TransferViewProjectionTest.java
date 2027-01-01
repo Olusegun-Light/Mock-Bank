@@ -64,7 +64,7 @@ class TransferViewProjectionTest {
 
         assertThat(transfers.search(null, false, false, 200)).extracting(TransferView::sessionId)
                 .contains(recorded.sessionId());
-        assertThat(transfers.search(null, true,false, 200)).extracting(TransferView::sessionId)
+        assertThat(transfers.search(null, true, false, 200)).extracting(TransferView::sessionId)
                 .doesNotContain(recorded.sessionId());
     }
 
