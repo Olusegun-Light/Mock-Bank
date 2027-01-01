@@ -42,6 +42,7 @@ public class NipService {
     private final EventStore events;
     private final SnapshotStore snapshots;
     private final int snapshotEvery;
+    private final Duration settlementWindow;
     private final Map<String, NameEnquiry> nameEnquiries = new ConcurrentHashMap<>();
 
     public NipService(AccountDirectory accounts, SessionIdGenerator sessionIds,
@@ -55,6 +56,7 @@ public class NipService {
         this.snapshots = snapshots;
         this.snapshotEvery = properties.snapshotEvery();
         this.nameEnquiryValidity = properties.nameEnquiryValidity();
+        this.settlementWindow = properties.settlementWindow();
     }
 
     public NameEnquiryResponse nameEnquiry(NameEnquiryRequest request) {
@@ -77,8 +79,10 @@ public class NipService {
             }
             SettlementAccount account = loadAccount();
             TransferRecord record = decide(request, account);
+            Instant now = clock.instant();
+            Instant settlesAt = record.unclear() ? now.plus(settlementWindow) : now;
             TransferRecorded recorded = new TransferRecorded(request.sessionId(), toMinor(request.amount()),
-                    record.reported(), record.actual(), clock.instant());
+                    record.reported(), record.actual(), now, settlesAt);
             try {
                 events.append(account.version(), recorded);
                 snapshotIfDue(SettlementAccount.replay(account.snapshot(), List.of(recorded)));
@@ -89,6 +93,13 @@ public class NipService {
                 }
             }
         }
+    }
+
+    public TransferResponse statusQuery(String sessionId) {
+        NipResponseCode status = events.findTransfer(sessionId)
+                .map(transfer -> transfer.statusAt(clock.instant()))
+                .orElse(NipResponseCode.NOT_FOUND);
+        return response(sessionId, status);
     }
 
     public long settlementBalanceMinor() {
@@ -127,22 +138,16 @@ public class NipService {
             return TransferRecord.of(NipResponseCode.INSUFFICIENT_FUNDS);
         }
         return switch (faults.next()) {
-            case NONE -> settled(NipResponseCode.APPROVED);
+            case NONE -> TransferRecord.of(NipResponseCode.APPROVED);
             case BANK_UNAVAILABLE -> TransferRecord.of(NipResponseCode.BANK_NOT_AVAILABLE);
             case PENDING -> unclear(NipResponseCode.IN_PROGRESS);
             case TIMEOUT -> unclear(NipResponseCode.TIMEOUT);
         };
     }
 
-    private static TransferRecord settled(NipResponseCode reported) {
-        return new TransferRecord(reported, NipResponseCode.APPROVED);
-    }
-
     private TransferRecord unclear(NipResponseCode reported) {
-        if (faults.lateSuccess()) {
-            return settled(reported);
-        }
-        return new TransferRecord(reported, NipResponseCode.BANK_NOT_AVAILABLE);
+        NipResponseCode actual = faults.lateSuccess() ? NipResponseCode.APPROVED : NipResponseCode.BANK_NOT_AVAILABLE;
+        return new TransferRecord(reported, actual, true);
     }
 
     private static TransferResponse response(String sessionId, NipResponseCode code) {

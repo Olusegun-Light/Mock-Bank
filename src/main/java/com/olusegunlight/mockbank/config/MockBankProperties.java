@@ -7,9 +7,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties(prefix = "mockbank")
 public record MockBankProperties(BigDecimal settlementOpeningBalance, Duration nameEnquiryValidity,
-                                 int snapshotEvery) {
+                                 Duration settlementWindow, int snapshotEvery) {
+
 
     public MockBankProperties {
+        if (settlementWindow == null || settlementWindow.isNegative()) {
+            throw new IllegalArgumentException("mockbank.settlement-window must be set and not negative");
+        }
         if (settlementOpeningBalance == null || settlementOpeningBalance.signum() < 0) {
             throw new IllegalArgumentException("mockbank.settlement-opening-balance must be set and not negative");
         }

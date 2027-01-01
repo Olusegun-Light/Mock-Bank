@@ -213,6 +213,44 @@ class NipServiceTest {
         assertThat(service.settlementBalanceMinor()).isEqualTo(980_000);
     }
 
+    @Test
+    void aStatusQueryForASessionTheBankNeverSawIsNotFound() {
+        assertThat(nip.statusQuery("5".repeat(30)).responseCode()).isEqualTo("25");
+    }
+
+    @Test
+    void aStatusQueryForAnApprovedTransferAnswersStraightAway() {
+        String ref = enquire();
+        nip.transfer(transfer("1", ref, "100.00"));
+
+        assertThat(nip.statusQuery("1".repeat(30)).responseCode()).isEqualTo("00");
+    }
+
+    @Test
+    void aTimeoutIsInProgressUntilTheSettlementWindowPassesThenShowsWhatReallyHappened() {
+        NipService chaotic = serviceWith(faultsRolling(0.25, 0.20));
+        String ref = chaotic.nameEnquiry(new NameEnquiryRequest("999001", "0123456789")).sessionId();
+        assertThat(chaotic.transfer(transfer("1", ref, "2500.00")).responseCode()).isEqualTo("97");
+
+        assertThat(chaotic.statusQuery("1".repeat(30)).responseCode()).isEqualTo("09");
+        clock.advance(Duration.ofSeconds(29));
+        assertThat(chaotic.statusQuery("1".repeat(30)).responseCode()).isEqualTo("09");
+        clock.advance(Duration.ofSeconds(1));
+        assertThat(chaotic.statusQuery("1".repeat(30)).responseCode()).isEqualTo("00");
+    }
+
+    @Test
+    void aPendingTransferThatNeverWentThroughEndsUpFailed() {
+        NipService chaotic = serviceWith(faultsRolling(0.15, 0.80));
+        String ref = chaotic.nameEnquiry(new NameEnquiryRequest("999001", "0123456789")).sessionId();
+        assertThat(chaotic.transfer(transfer("1", ref, "2500.00")).responseCode()).isEqualTo("09");
+
+        clock.advance(Duration.ofSeconds(30));
+
+        assertThat(chaotic.statusQuery("1".repeat(30)).responseCode()).isEqualTo("91");
+        assertThat(chaotic.settlementBalanceMinor()).isEqualTo(1_000_000);
+    }
+
     private NipService serviceWith(FaultInjector faults) {
         return serviceWith(faults, new InMemoryEventStore(funded()));
     }
@@ -222,9 +260,9 @@ class NipServiceTest {
     }
 
     private NipService serviceWith(FaultInjector faults, InMemoryEventStore events, InMemorySnapshotStore snapshots) {
-        return new NipService(new AccountDirectory(), sessionIds,
-                new MockBankProperties(new BigDecimal("10000.00"), Duration.ofMinutes(10), 3), clock, faults, events,
-                snapshots);
+        MockBankProperties properties = new MockBankProperties(new BigDecimal("10000.00"), Duration.ofMinutes(10),
+                Duration.ofSeconds(30), 3);
+        return new NipService(new AccountDirectory(), sessionIds, properties, clock, faults, events, snapshots);
     }
 
     private SettlementFunded funded() {

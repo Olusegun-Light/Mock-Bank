@@ -63,6 +63,22 @@ class NipControllerTest {
         assertThat(result).hasStatusOk().bodyJson().extractingPath("$.balanceMinor").isEqualTo(0);
     }
 
+    @Test
+    void aStatusQueryForAnUnknownSessionAnswersTwentyFive() {
+        MvcTestResult result = post("/api/v1/nip/tsq", """
+                {"sessionId": "%s"}
+                """.formatted("6".repeat(30)));
+
+        assertThat(result).hasStatusOk().bodyJson().extractingPath("$.responseCode").isEqualTo("25");
+    }
+
+    @Test
+    void aStatusQueryWithAMalformedSessionIdIsABadRequest() {
+        assertThat(post("/api/v1/nip/tsq", """
+                {"sessionId": "123"}
+                """)).hasStatus(HttpStatus.BAD_REQUEST);
+    }
+
     private MvcTestResult post(String uri, String json) {
         return mvc.post().uri(uri).contentType(MediaType.APPLICATION_JSON).content(json).exchange();
     }

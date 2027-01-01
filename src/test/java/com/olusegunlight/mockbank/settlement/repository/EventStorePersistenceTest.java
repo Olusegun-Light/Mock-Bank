@@ -129,6 +129,18 @@ class EventStorePersistenceTest {
         assertThat(nip.settlementBalanceMinor()).isEqualTo(before - 10_000);
     }
 
+    @Test
+    void aSettlementTimeIsStoredWithTheTransfer() {
+        long version = SettlementAccount.replay(events.loadAll()).version();
+        Instant at = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        TransferRecorded recorded = new TransferRecorded(nextSessionId(), 5_000, NipResponseCode.TIMEOUT,
+                NipResponseCode.APPROVED, at, at.plusSeconds(30));
+
+        events.append(version, recorded);
+
+        assertThat(events.findTransfer(recorded.sessionId())).contains(recorded);
+    }
+
     private static TransferRecorded transferOf(long amountMinor) {
         return new TransferRecorded(nextSessionId(), amountMinor, NipResponseCode.APPROVED,
                 NipResponseCode.APPROVED, Instant.now());

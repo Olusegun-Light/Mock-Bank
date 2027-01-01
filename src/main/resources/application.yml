@@ -21,6 +21,7 @@ management:
 mockbank:
   settlement-opening-balance: 10000000.00
   name-enquiry-validity: 10m
+  settlement-window: 30s
   snapshot-every: 100
   projection-interval: 1s
   chaos:

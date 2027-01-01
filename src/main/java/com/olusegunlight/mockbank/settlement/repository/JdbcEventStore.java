@@ -11,6 +11,7 @@ import org.springframework.stereotype.Repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -60,9 +61,10 @@ public class JdbcEventStore implements EventStore {
                     .update();
             case TransferRecorded transfer -> jdbc.sql("""
                             INSERT INTO settlement_events
-                                (version, event_type, occurred_at, amount_minor, session_id, reported_code, actual_code)
+                                (version, event_type, occurred_at, amount_minor, session_id, reported_code, actual_code,
+                                 settles_at)
                             VALUES (:version, 'TRANSFER_RECORDED', :occurredAt, :amountMinor, :sessionId,
-                                    :reported, :actual)
+                                    :reported, :actual, :settlesAt)
                             """)
                     .param("version", version)
                     .param("occurredAt", Timestamp.from(transfer.occurredAt()))
@@ -70,6 +72,7 @@ public class JdbcEventStore implements EventStore {
                     .param("sessionId", transfer.sessionId())
                     .param("reported", transfer.reported().code())
                     .param("actual", transfer.actual().code())
+                    .param("settlesAt", Timestamp.from(transfer.settlesAt()))
                     .update();
         }
     }
@@ -81,7 +84,7 @@ public class JdbcEventStore implements EventStore {
                     rs.getTimestamp("occurred_at").toInstant());
             case "TRANSFER_RECORDED" -> new TransferRecorded(rs.getString("session_id"), rs.getLong("amount_minor"),
                     code(rs.getString("reported_code")), code(rs.getString("actual_code")),
-                    rs.getTimestamp("occurred_at").toInstant());
+                    rs.getTimestamp("occurred_at").toInstant(), toInstant(rs.getTimestamp("settles_at")));
             default -> throw new IllegalStateException("Unknown event type " + type);
         };
     }
@@ -89,5 +92,9 @@ public class JdbcEventStore implements EventStore {
     private static NipResponseCode code(String code) {
         return NipResponseCode.fromCode(code)
                 .orElseThrow(() -> new IllegalStateException("Unknown response code " + code));
+    }
+
+    private static Instant toInstant(Timestamp timestamp) {
+        return timestamp == null ? null : timestamp.toInstant();
     }
 }

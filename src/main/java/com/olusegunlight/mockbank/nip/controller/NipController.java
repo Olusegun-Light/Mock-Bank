@@ -3,6 +3,7 @@ package com.olusegunlight.mockbank.nip.controller;
 import com.olusegunlight.mockbank.nip.dto.NameEnquiryRequest;
 import com.olusegunlight.mockbank.nip.dto.NameEnquiryResponse;
 import com.olusegunlight.mockbank.nip.dto.SettlementBalanceResponse;
+import com.olusegunlight.mockbank.nip.dto.StatusQueryRequest;
 import com.olusegunlight.mockbank.nip.dto.TransferRequest;
 import com.olusegunlight.mockbank.nip.dto.TransferResponse;
 import com.olusegunlight.mockbank.nip.service.NipService;
@@ -35,6 +36,11 @@ public class NipController {
     @PostMapping("/transfers")
     TransferResponse transfer(@Valid @RequestBody TransferRequest request) {
         return nip.transfer(request);
+    }
+
+    @PostMapping("/tsq")
+    TransferResponse statusQuery(@Valid @RequestBody StatusQueryRequest request) {
+        return nip.statusQuery(request.sessionId());
     }
 
     @GetMapping("/settlement-balance")
