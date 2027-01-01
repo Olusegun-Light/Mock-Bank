@@ -14,6 +14,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -45,7 +46,7 @@ class TransferViewProjectionTest {
 
         projection.catchUp();
 
-        assertThat(transfers.search("97", true, 200))
+        assertThat(transfers.search("97", true, false, 200))
                 .filteredOn(view -> view.sessionId().equals(recorded.sessionId()))
                 .singleElement()
                 .satisfies(view -> {
@@ -61,9 +62,9 @@ class TransferViewProjectionTest {
 
         projection.catchUp();
 
-        assertThat(transfers.search(null, false, 200)).extracting(TransferView::sessionId)
+        assertThat(transfers.search(null, false, false, 200)).extracting(TransferView::sessionId)
                 .contains(recorded.sessionId());
-        assertThat(transfers.search(null, true, 200)).extracting(TransferView::sessionId)
+        assertThat(transfers.search(null, true,false, 200)).extracting(TransferView::sessionId)
                 .doesNotContain(recorded.sessionId());
     }
 
@@ -104,19 +105,40 @@ class TransferViewProjectionTest {
     void aRebuildRecreatesTheSameViewFromTheEvents() {
         record(NipResponseCode.TIMEOUT, NipResponseCode.APPROVED);
         projection.catchUp();
-        List<TransferView> before = transfers.search(null, false, 200);
+        List<TransferView> before = transfers.search(null, false, false, 200);
         jdbc.sql("DELETE FROM transfer_view").update();
 
         ProjectionStatus status = projection.rebuild();
 
         assertThat(status.lag()).isZero();
-        assertThat(transfers.search(null, false, 200)).isEqualTo(before);
+        assertThat(transfers.search(null, false, false, 200)).isEqualTo(before);
+    }
+
+    @Test
+    void aTransferIsListedAsProcessingOnlyUntilItSettles() {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        TransferRecorded processing = record(NipResponseCode.TIMEOUT, NipResponseCode.APPROVED, now,
+                now.plus(Duration.ofHours(1)));
+        TransferRecorded settled = record(NipResponseCode.TIMEOUT, NipResponseCode.APPROVED, now.minusSeconds(60),
+                now.minusSeconds(30));
+
+        projection.catchUp();
+
+        assertThat(transfers.search(null, false, true, 200)).extracting(TransferView::sessionId)
+                .contains(processing.sessionId())
+                .doesNotContain(settled.sessionId());
     }
 
     private TransferRecorded record(NipResponseCode reported, NipResponseCode actual) {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        return record(reported, actual, now, now);
+    }
+
+    private TransferRecorded record(NipResponseCode reported, NipResponseCode actual, Instant occurredAt,
+                                    Instant settlesAt) {
         long version = SettlementAccount.replay(events.loadAll()).version();
         TransferRecorded recorded = new TransferRecorded(String.valueOf(SESSIONS.incrementAndGet()), 7_700, reported,
-                actual, Instant.now().truncatedTo(ChronoUnit.MICROS));
+                actual, occurredAt, settlesAt);
         events.append(version, recorded);
         return recorded;
     }

@@ -24,7 +24,8 @@ public class TransferViewController {
     @GetMapping
     List<TransferView> search(@RequestParam(required = false) @Pattern(regexp = "\\d{2}") String reportedCode,
                               @RequestParam(defaultValue = "false") boolean reportedDifferentlyOnly,
+                              @RequestParam(defaultValue = "false") boolean processingOnly,
                               @RequestParam(defaultValue = "50") @Min(1) @Max(200) int limit) {
-        return transfers.search(reportedCode, reportedDifferentlyOnly, limit);
+        return transfers.search(reportedCode, reportedDifferentlyOnly, processingOnly, limit);
     }
 }

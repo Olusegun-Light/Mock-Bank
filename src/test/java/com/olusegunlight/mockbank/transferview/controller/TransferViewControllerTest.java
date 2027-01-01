@@ -44,4 +44,11 @@ class TransferViewControllerTest {
                 .hasStatusOk()
                 .bodyJson().extractingPath("$.lag").isEqualTo(0);
     }
+
+    @Test
+    void transfersStillProcessingCanBeListed() {
+        assertThat(mvc.get().uri("/api/v1/transfers?processingOnly=true").exchange())
+                .hasStatusOk()
+                .bodyJson().extractingPath("$").isInstanceOf(List.class);
+    }
 }

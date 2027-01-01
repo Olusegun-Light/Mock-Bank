@@ -70,8 +70,9 @@ public class TransferViewProjection {
 
     private void project(TransferRecorded transfer) {
         jdbc.sql("""
-                        INSERT INTO transfer_view (session_id, amount_minor, reported_code, actual_code, occurred_at)
-                        VALUES (:sessionId, :amountMinor, :reportedCode, :actualCode, :occurredAt)
+                        INSERT INTO transfer_view
+                            (session_id, amount_minor, reported_code, actual_code, occurred_at, settles_at)
+                        VALUES (:sessionId, :amountMinor, :reportedCode, :actualCode, :occurredAt, :settlesAt)
                         ON CONFLICT (session_id) DO NOTHING
                         """)
                 .param("sessionId", transfer.sessionId())
@@ -79,6 +80,7 @@ public class TransferViewProjection {
                 .param("reportedCode", transfer.reported().code())
                 .param("actualCode", transfer.actual().code())
                 .param("occurredAt", Timestamp.from(transfer.occurredAt()))
+                .param("settlesAt", Timestamp.from(transfer.settlesAt()))
                 .update();
     }
 }
