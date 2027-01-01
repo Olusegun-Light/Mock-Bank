@@ -2,6 +2,7 @@ package com.olusegunlight.mockbank.iso.controller;
 
 import com.olusegunlight.mockbank.iso.dto.Pacs002Document;
 import com.olusegunlight.mockbank.iso.dto.Pacs008Document;
+import com.olusegunlight.mockbank.iso.dto.Pacs028Document;
 import com.olusegunlight.mockbank.iso.service.IsoTransferService;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
@@ -24,5 +25,11 @@ public class IsoController {
             produces = MediaType.APPLICATION_XML_VALUE)
     Pacs002Document credit(@Valid @RequestBody Pacs008Document document) {
         return iso.credit(document);
+    }
+
+    @PostMapping(value = "/pacs028", consumes = MediaType.APPLICATION_XML_VALUE,
+            produces = MediaType.APPLICATION_XML_VALUE)
+    Pacs002Document statusQuery(@Valid @RequestBody Pacs028Document document) {
+        return iso.statusQuery(document);
     }
 }

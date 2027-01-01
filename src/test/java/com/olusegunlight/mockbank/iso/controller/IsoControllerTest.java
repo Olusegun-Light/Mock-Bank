@@ -77,6 +77,19 @@ class IsoControllerTest {
         assertThat(result).hasStatusOk().hasContentTypeCompatibleWith(MediaType.APPLICATION_JSON);
     }
 
+    @Test
+    void aStatusRequestAfterACreditReportsItSettled() throws Exception {
+        String session = nextSession();
+        post(IsoXml.pacs008(session, "NGN", "25.00", "0123456789"));
+
+        MvcTestResult result = mvc.post().uri("/api/v1/iso/pacs028").contentType(MediaType.APPLICATION_XML)
+                .content(IsoXml.pacs028(session)).exchange();
+
+        assertThat(result).hasStatusOk();
+        assertThat(status(result.getResponse().getContentAsString()))
+                .isEqualTo(new TransactionStatus(session, "ACSC", null));
+    }
+
     private MvcTestResult post(String xml) {
         return mvc.post().uri("/api/v1/iso/pacs008").contentType(MediaType.APPLICATION_XML).content(xml).exchange();
     }

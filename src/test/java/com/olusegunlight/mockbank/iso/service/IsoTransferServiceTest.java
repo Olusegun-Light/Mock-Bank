@@ -3,18 +3,20 @@ package com.olusegunlight.mockbank.iso.service;
 import com.olusegunlight.mockbank.iso.dto.Pacs002Document;
 import com.olusegunlight.mockbank.iso.dto.Pacs002Document.TransactionStatus;
 import com.olusegunlight.mockbank.iso.dto.Pacs008Document;
+import com.olusegunlight.mockbank.iso.dto.Pacs028Document;
 import com.olusegunlight.mockbank.nip.dto.NameEnquiryRequest;
 import com.olusegunlight.mockbank.nip.dto.NameEnquiryResponse;
 import com.olusegunlight.mockbank.nip.dto.TransferRequest;
 import com.olusegunlight.mockbank.nip.dto.TransferResponse;
 import com.olusegunlight.mockbank.nip.service.NipService;
 import com.olusegunlight.mockbank.support.IsoXml;
+import org.junit.jupiter.api.Test;
+import tools.jackson.dataformat.xml.XmlMapper;
+
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
-import org.junit.jupiter.api.Test;
-import tools.jackson.dataformat.xml.XmlMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -83,6 +85,31 @@ class IsoTransferServiceTest {
         assertThat(status(iso.credit(pacs008("USD", "10.00"))).reason().reason().code()).isEqualTo("AM03");
         assertThat(status(iso.credit(pacs008("NGN", "0.00"))).reason().reason().code()).isEqualTo("AM12");
         verifyNoInteractions(nip);
+    }
+
+    @Test
+    void aStatusRequestIsAnsweredFromTheTransferState() {
+        when(nip.statusQuery(SESSION)).thenReturn(new TransferResponse(SESSION, "09", "In progress"));
+
+        Pacs002Document report = iso.statusQuery(pacs028());
+
+        assertThat(status(report).status()).isEqualTo("PDNG");
+        assertThat(report.statusReport().originalGroup().originalMessageId()).isEqualTo("STS-1");
+        assertThat(report.statusReport().originalGroup().originalMessageName()).isEqualTo("pacs.028.001.03");
+    }
+
+    @Test
+    void aStatusRequestForATransferTheBankNeverSawIsRejectedWithTwentyFive() {
+        when(nip.statusQuery(SESSION)).thenReturn(new TransferResponse(SESSION, "25", "Unable to locate record"));
+
+        TransactionStatus status = status(iso.statusQuery(pacs028()));
+
+        assertThat(status.status()).isEqualTo("RJCT");
+        assertThat(status.reason().reason().proprietary()).isEqualTo("25");
+    }
+
+    private static Pacs028Document pacs028() {
+        return XmlMapper.builder().build().readValue(IsoXml.pacs028(SESSION), Pacs028Document.class);
     }
 
     private void knownAccount() {

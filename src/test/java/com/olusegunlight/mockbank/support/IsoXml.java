@@ -26,4 +26,18 @@ public final class IsoXml {
                 </Document>
                 """.formatted(endToEndId, currency, amount, account);
     }
+
+    public static String pacs028(String originalEndToEndId) {
+        return """
+                <Document xmlns="urn:iso:std:iso:20022:tech:xsd:pacs.028.001.03">
+                  <FIToFIPmtStsReq>
+                    <GrpHdr>
+                      <MsgId>STS-1</MsgId>
+                      <CreDtTm>2026-12-31T10:05:00+01:00</CreDtTm>
+                    </GrpHdr>
+                    <TxInf><OrgnlEndToEndId>%s</OrgnlEndToEndId></TxInf>
+                  </FIToFIPmtStsReq>
+                </Document>
+                """.formatted(originalEndToEndId);
+    }
 }
